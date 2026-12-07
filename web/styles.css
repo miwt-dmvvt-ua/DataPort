@@ -295,5 +295,24 @@ body.theme-dark .btn-primary { --bs-btn-bg: #0284c7; --bs-btn-border-color: #028
   .card { box-shadow: none !important; border: 1px solid #94a3b8 !important; break-inside: avoid; margin-bottom: 8px !important; }
   .table-wrap { max-height: none !important; overflow: visible !important; border: none !important; }
   .table-wrap thead th { position: static !important; background: #0b1f3a !important; color: #fff !important; }
+
+  
+.delta-zero { color: var(--text-muted); font-weight: 500; }
+.cor-badge-delta {
+  display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 0.74rem; font-weight: 700;
+}
+.cor-badge-up { background: rgba(220, 38, 38, 0.14); color: var(--danger); }
+.cor-badge-down { background: rgba(5, 150, 105, 0.14); color: var(--success); }
+.cor-badge-zero { background: var(--bg-muted); color: var(--text-muted); }
+
+tr.clickable-row { cursor: pointer; transition: background-color 0.12s ease; }
+tr.clickable-row:hover td { background: var(--accent-soft) !important; }
+.tier-badge { font-size: 0.7rem; font-weight: 600; padding: 2px 7px; border-radius: 999px; display: inline-block; }
+.tier-top3 { background: rgba(11, 31, 58, 0.12); color: var(--navy); border: 1px solid rgba(11, 31, 58, 0.25); }
+.tier-top5 { background: rgba(2, 132, 199, 0.14); color: #0369a1; border: 1px solid rgba(2, 132, 199, 0.3); }
+.tier-other { background: var(--bg-muted); color: var(--text-muted); border: 1px solid var(--border); }
+body.theme-dark .tier-top3 { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); }
+body.theme-dark .tier-top5 { background: rgba(14, 165, 233, 0.18); color: #38bdf8; }
+.note-preview { max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chart-frame canvas { max-height: 220px !important; max-width: 100% !important; margin: 0 auto !important; }
 }
