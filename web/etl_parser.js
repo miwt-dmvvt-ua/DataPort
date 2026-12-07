@@ -238,9 +238,12 @@
     return (sheetNames || []).some(s => /форма\s*13|термінал|причал/i.test(normSpace(s).replace(/i/g, "і")));
   }
 
-  function detectFileType(fileName, sheetNames) {
+function detectFileType(fileName, sheetNames) {
     const fn = String(fileName || "").toLowerCase();
     const sheets = (sheetNames || []).map(s => normSpace(s).toLowerCase().replace(/i/g, "і"));
+    if (fn.includes("гтс") || fn.includes("гідротехніч") || fn.includes("gts") || sheets.some(s => /реєстр.*гтс|гідротехн/.test(s))) {
+      return "гтс";
+    }
     if (fn.includes("коридор") || fn.includes("corridor") || sheets.some(s => ["вантажі", "суднозаходи", "атаки"].includes(s))) {
       return "коридори";
     }
@@ -591,6 +594,130 @@
     return out;
   }
 
+  const GTS_PORT_PREFIX = {
+    "UABGD": "Білгород-Дністровський морський порт",
+    "UAIZM": "Ізмаїльський морський порт",
+    "UAILK": "Морський порт Чорноморськ",
+    "UAMPW": "Маріупольський морський порт",
+    "UAODS": "Одеський морський порт",
+    "UAUDY": 'Морський порт "Усть-Дунайськ"',
+    "UAKHE": "Херсонський морський порт",
+    "UAYUZ": 'Морський порт "Південний"',
+    "UASKD": "Скадовський морський порт",
+    "UARNI": "Ренійський морський порт",
+    "UANLV": "Миколаївський морський порт",
+    "UAOCT": 'Спеціалізований морський порт "Ольвія"',
+    "UAERD": "Бердянський морський порт",
+    "UASVP": "Севастопольський морський порт (ТОТ)",
+    "UAZKA": "Євпаторійський морський порт (ТОТ)",
+    "UAKEH": "Керченський морський порт (ТОТ)",
+    "UAFEO": "Феодосійський морський порт (ТОТ)",
+    "UAYAL": "Ялтинський морський порт (ТОТ)"
+  };
+
+  function classifyGtsStructure(name, specs, status) {
+    const s = `${name || ""} ${specs || ""}`.toLowerCase();
+    if (status === "excluded") return "Виключена з Реєстру";
+    if (status === "decommissioned" || /виведен[оа]?\s+з\s+експлуатації/.test(s)) return "Виведений з експлуатації";
+    if (/канал|акватор|котлован|розворотн/.test(s)) return "Канал / Акваторія";
+    if (/мол|хвилелом|дамб|берегоукріпл|берегов|шпора|стінка/.test(s)) return "Захисна споруда";
+    if (/вантажн|зернов|наливн|ро-ро|спеціалізован/.test(s) && /причал|пірс|набережн/.test(s)) return "Вантажний причал";
+    if (/причал|пірс|пристань|набережн|плавпричал|бочка|переправа/.test(s)) return "Допоміжний / Пасажирський";
+    return "Інше";
+  }
+
+  function extractGtsLength(specs) {
+    const m = String(specs || "").match(/довжин[аи][^0-9]{0,20}(\d+(?:[.,]\d+)?)/i);
+    return m ? parseNumSmart(m[1]) : null;
+  }
+
+  function extractGtsDepth(specs) {
+    const m = String(specs || "").match(/глибин[аи][^0-9]{0,25}(\d+(?:[.,]\d+)?)(?:\s*[-–/]\s*(\d+(?:[.,]\d+)?))?/i);
+    if (!m) return null;
+    const d1 = parseNumSmart(m[1]);
+    const d2 = m[2] ? parseNumSmart(m[2]) : null;
+    return d2 != null ? Math.max(d1 || 0, d2) : d1;
+  }
+
+  function extractGtsCertDate(certText) {
+    const matches = String(certText || "").match(/(\d{2}\.\d{2}\.20\d{2})/g);
+    if (!matches || !matches.length) return null;
+    return toYmd(matches[matches.length - 1]);
+  }
+
+  function parseGtsRegistry(wb, fileName) {
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true });
+    const records = [];
+    const warnings = [];
+
+    let headerIdx = -1;
+    for (let i = 0; i < Math.min(12, rows.length); i++) {
+      const c0 = normSpace(rows[i]?.[0]).toLowerCase();
+      if (c0.includes("порядковий номер") || c0.includes("номер гтс")) {
+        headerIdx = i;
+        break;
+      }
+    }
+    if (headerIdx < 0) {
+      warnings.push("Реєстр ГТС: не знайдено рядок заголовків.");
+      return { records, warnings };
+    }
+    const startRow = (rows[headerIdx + 1]?.[0] == 1 && rows[headerIdx + 1]?.[1] == 2) ? headerIdx + 2 : headerIdx + 1;
+
+    for (let i = startRow; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r) continue;
+      const rawCode = normSpace(r[0]).replace(/\s+/g, "").toUpperCase();
+      const sName = normSpace(r[4]);
+      const note = normSpace(r[10]);
+      if (!rawCode && !sName && !note) continue;
+      if (/умовні позначення|реєстр гідротехнічних/i.test(rawCode)) break;
+
+      const isAnnulled = /^анульовано$/i.test(rawCode);
+      const code = isAnnulled ? `EXCLUDED_ROW_${i + 1}` : rawCode.replace(/[^A-Z0-9/_-]/g, "");
+      if (!code) continue;
+
+      const prefixMatch = code.match(/^(UA[A-Z]{3})/);
+      const prefix = prefixMatch ? prefixMatch[1] : "";
+      const locText = normSpace(r[5]);
+      const portName = GTS_PORT_PREFIX[prefix] || normalizePortName(locText) || locText || "Інші порти";
+      const specs = normSpace(r[6]);
+      const certInfo = normSpace(r[9]);
+
+      let status = "active";
+      if (isAnnulled || /виключено/i.test(note)) status = "excluded";
+      else if (/^(UASVP|UAZKA|UAKEH|UAFEO|UAYAL)/.test(prefix) || /втратили чинність/i.test(certInfo)) status = "tot";
+      else if (/виведен[оа]?\s+з\s+експлуатації/i.test(specs)) status = "decommissioned";
+
+      records.push({
+        gts_code: code,
+        assigned_date: toYmd(r[1]) || normSpace(r[1]) || null,
+        port_prefix: prefix || null,
+        port_name: portName,
+        owner_info: normSpace(r[2]) || null,
+        operator_info: normSpace(r[3]) || null,
+        structure_name: isAnnulled ? "Анульований запис Реєстру" : (sName || "—"),
+        location_text: locText || null,
+        tech_specs: specs || null,
+        structure_type: classifyGtsStructure(sName, specs, status),
+        length_m: extractGtsLength(specs),
+        depth_m: extractGtsDepth(specs),
+        built_year: normSpace(r[7]) || null,
+        register_no: normSpace(r[8]) || null,
+        cert_info: certInfo || null,
+        cert_valid_until: extractGtsCertDate(certInfo),
+        status,
+        note: note || null,
+        source_file: fileName
+      });
+    }
+
+    if (!records.length) warnings.push("Реєстр ГТС: записів не знайдено.");
+    return { records, warnings };
+  }
+
+  
   // ========== Форма 12: Реєстр судозаходів (raw: true — без втрати дедвейту) ==========
   function parseForm12(wb, fileName) {
     const sheetName = wb.SheetNames.find(n => /форма\s*12|реєстр/i.test(normSpace(n))) || wb.SheetNames[0];
@@ -721,8 +848,8 @@
     if (/(?:^|[\s._,(])без[\s._-]*по(?:$|[\s._,)])|без_по|безпо/i.test(fnLower)) {
       return {
         fileType, skipped: true, records: [], form13Records: [], vessels: [], notes: [],
-        warnings: [`Файл «без ПО» пропущено («${fileName}»). Використовуйте версію «з ПО».`]
-      };
+        warnings: [`Файл «без ПО» пропущено («${fileName}»). Використовуйте версію «з ПО».`]};
+      if (fileType === "гтс") return { fileType, ...parseGtsRegistry(wb, fileName) };
     }
 
     if (/січень\s*[-–]\s*\w+|за\s+січень\s*[-–]/i.test(fnLower) ||
