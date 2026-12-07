@@ -538,10 +538,11 @@
                 <input id="berthsSearchInput" type="search" class="form-control form-control-sm" style="min-width:120px;flex:1;" placeholder="Причал / оператор..." />
               </div>
               <div class="table-wrap flex-grow-1"><table id="berthCargoTable" class="table table-striped table-hover table-sm align-middle mb-0">
-                <thead><tr>
+              <thead><tr>
                   <th class="sortable" data-berth-sort="period">Період <span class="sort-ind">↕</span></th>
                   <th class="sortable" data-berth-sort="port_name">Порт <span class="sort-ind">↕</span></th>
                   <th class="sortable" data-berth-sort="berth_name">Причал <span class="sort-ind">↕</span></th>
+                  <th>Паспорт ГТС</th>
                   <th class="sortable" data-berth-sort="operator_name">Оператор <span class="sort-ind">↕</span></th>
                   <th class="sortable" data-berth-sort="cargo_name">Вантаж <span class="sort-ind">↕</span></th>
                   <th class="sortable text-end" data-berth-sort="volume">Обсяг, тис. т <span class="sort-ind">↕</span></th>
@@ -875,6 +876,7 @@
             <button type="button" class="btn btn-sm btn-outline-secondary subtab-btn" data-subtab="subtab-notes"><i class="bi bi-chat-square-text me-1"></i>Пояснення операторів</button>
             <button type="button" class="btn btn-sm btn-outline-secondary subtab-btn" data-subtab="subtab-ops"><i class="bi bi-building me-1"></i>Довідник операторів</button>
             <button type="button" class="btn btn-sm btn-outline-secondary subtab-btn" data-subtab="subtab-periods"><i class="bi bi-calendar-range me-1"></i>Керування періодами</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary subtab-btn" data-subtab="subtab-gts"><i class="bi bi-building-gear me-1"></i>Реєстр ГТС</button>
           </div>
           <div class="d-flex flex-wrap gap-2">
             <select id="dirPeriodFilter" class="form-select form-select-sm" style="width:auto;"></select>
@@ -971,6 +973,43 @@
             <tbody id="periodsSummaryBody"></tbody>
           </table></div>
         </div></div>
+
+        <div id="subtab-gts" class="subtab-panel card"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <div>
+              <h6 class="fw-bold mb-0">Реєстр гідротехнічних споруд (ГТС) морських портів України</h6>
+              <small class="text-muted" id="gtsSummaryHint">Клік по споруді відкриває технічний паспорт та перевалку з Форми 13</small>
+            </div>
+          </div>
+          <div class="table-filter-bar no-print">
+            <select id="gtsPortFilter" class="form-select form-select-sm" style="width:auto;"></select>
+            <select id="gtsTypeFilter" class="form-select form-select-sm" style="width:auto;"></select>
+            <select id="gtsStatusFilter" class="form-select form-select-sm" style="width:auto;">
+              <option value="">Статус: Усі</option>
+              <option value="active">Діючі споруди</option>
+              <option value="decommissioned">Виведені з експлуатації</option>
+              <option value="excluded">Анульовані / Виключені</option>
+              <option value="tot">Тимчасово окупована територія (Крим)</option>
+            </select>
+            <input id="gtsSearchInput" type="search" class="form-control form-control-sm" style="min-width:180px;flex:1;" placeholder="Код (UA...), причал, ГТС-..., СП-..., власник/оператор..." />
+          </div>
+          <div class="table-wrap"><table id="gtsTable" class="table table-striped table-hover table-sm align-middle mb-0">
+            <thead><tr>
+              <th class="sortable" data-gts-sort="gts_code">Код ГТС <span class="sort-ind">↕</span></th>
+              <th class="sortable" data-gts-sort="port_name">Порт <span class="sort-ind">↕</span></th>
+              <th class="sortable" data-gts-sort="structure_name">Назва ГТС <span class="sort-ind">↕</span></th>
+              <th class="sortable" data-gts-sort="structure_type">Тип <span class="sort-ind">↕</span></th>
+              <th class="sortable text-end" data-gts-sort="length_m">Довжина, м <span class="sort-ind">↕</span></th>
+              <th class="sortable text-end" data-gts-sort="depth_m">Глибина, м <span class="sort-ind">↕</span></th>
+              <th class="sortable" data-gts-sort="built_year">Рік <span class="sort-ind">↕</span></th>
+              <th>Експлуатант</th>
+              <th class="sortable" data-gts-sort="status">Стан / Свідоцтво <span class="sort-ind">↕</span></th>
+            </tr></thead>
+            <tbody id="gtsTableBody"></tbody>
+          </table></div>
+          <div id="gtsPager" class="pager-bar"></div>
+        </div></div>
+        
       </section>
     </div>
 
