@@ -181,8 +181,10 @@
       ship_type: s.ship_type || "",
       purpose: s.purpose || "",
       arrival_ts: s.arrival_ts || "",
+      departure_ts: s.departure_ts || "",
       cargo_name: s.cargo_name || "",
-      tonnage: Number(s.cargo_qty) || 0
+      tonnage: Number(s.cargo_qty) || 0,
+      agent: s.agent || ""
     }));
 
     const berths = (berthsRaw || []).map((b) => ({
