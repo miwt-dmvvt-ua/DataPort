@@ -811,12 +811,33 @@
     );
   }
 
-  function openBerthDetailModal(row) {
+function openBerthDetailModal(row) {
     const sameBerth = (state.data?.cargoByBerth || []).filter((b) => b.port_name === row.port_name && b.berth_name === row.berth_name);
     const total = sameBerth.reduce((s, r) => s + (Number(r.volume) || 0), 0);
+    const gts = matchGtsForBerth(row.port_name, row.berth_name, row.operator_name);
+    const loadPerMeter = gts?.length_m > 0 ? total / gts.length_m : null;
+
+    const gtsBlock = gts ? `
+      <div class="p-3 rounded border bg-light mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-bold text-primary">Паспорт ГТС: ${escapeHtml(gts.gts_code)} (${escapeHtml(gts.structure_name)})</span>
+          <span class="badge bg-secondary">${escapeHtml(gts.register_no || "—")}</span>
+        </div>
+        <div class="row g-2 small">
+          <div class="col-md-3"><b>Довжина:</b> ${gts.length_m ? `${fmtNum(gts.length_m, 2)} м` : "—"}</div>
+          <div class="col-md-3"><b>Глибина:</b> ${gts.depth_m ? `${fmtNum(gts.depth_m, 2)} м` : "—"}</div>
+          <div class="col-md-3"><b>Рік введення:</b> ${escapeHtml(gts.built_year || "—")}</div>
+          <div class="col-md-3"><b>Навантаження:</b> ${loadPerMeter != null ? `<b>${fmtNum(loadPerMeter, 2)} тис. т/м</b>` : "—"}</div>
+          <div class="col-12"><b>Експлуатант:</b> ${escapeHtml(gts.operator_info || "—")}</div>
+          <div class="col-12"><b>Власник:</b> ${escapeHtml(gts.owner_info || "—")}</div>
+          <div class="col-12"><b>Свідоцтво Регістра:</b> ${escapeHtml(gts.cert_info || "—")}</div>
+        </div>
+      </div>` : "";
+
     openDetailModal(
       `Причал ${row.berth_name || "—"} · ${row.port_name}`,
-      `<p class="small text-muted mb-2">Усі записи Форми 13 по цьому причалу (${sameBerth.length}) · Сумарно: <b>${fmtNum(total)} тис. т</b></p>
+      `${gtsBlock}
+      <p class="small text-muted mb-2">Усі записи Форми 13 по цьому причалу (${sameBerth.length}) · Сумарно: <b>${fmtNum(total)} тис. т</b></p>
       <div class="table-wrap"><table class="table table-striped table-sm mb-0">
         <thead><tr><th>Період</th><th>Оператор</th><th>Вантаж</th><th>Напрямок</th><th class="text-end">Обсяг, тис. т</th></tr></thead>
         <tbody>${sameBerth.sort((a, b) => String(b.period).localeCompare(String(a.period))).map((b) => `<tr><td>${escapeHtml(b.period)}</td><td>${escapeHtml(b.operator_name || "—")}</td><td>${escapeHtml(b.cargo_name || "—")}</td><td>${escapeHtml(b.direction || "—")}</td><td class="text-end tabular-nums">${fmtNum(b.volume)}</td></tr>`).join("")}</tbody>
@@ -835,7 +856,7 @@
       `<p class="small text-muted mb-2">Період: <b>${year || "Усі роки"} ${month || ""}</b> · Сумарно: <b>${fmtNum(total)} тис. т</b></p>
       <div class="table-wrap"><table class="table table-striped table-sm mb-0">
         <thead><tr><th>Номенклатура вантажу</th><th class="text-end">Обсяг, тис. т</th><th class="text-end">Частка</th></tr></thead>
-        <tbody>${cargos.map(([name, v]) => `<tr><td>${escapeHtml(name)}</td><td class="text-end tabular-nums">${fmtNum(v)}</td><td class="text-end tabular-nums">${fmtNum(total > 0 ? (v / total) * 100 : 0, 1)}%</td></tr>`).join("")}</tbody>
+        <tbody>${buildPortGtsSummaryHtml(portName)}<tr><td>${cargos.map(([name, v]) => `<tr><td>${escapeHtml(name)}</td><td class="text-end tabular-nums">${fmtNum(v)}</td><td class="text-end tabular-nums">${fmtNum(total > 0 ? (v / total) * 100 : 0, 1)}%</td></tr>`).join("")}</tbody>
       </table></div>`,
       "Відкрити порт на Дашборді",
       () => {
@@ -849,7 +870,7 @@
   function openResourcesModal(summaryRow) {
     const renderChips = (arr, cls) => arr.length ? arr.map((x) => `<span class="badge ${cls} me-1 mb-1">${escapeHtml(x)}</span>`).join("") : `<span class="text-muted small">—</span>`;
     openDetailModal(
-      `Ресурси порту: ${summaryRow.port_name}`,
+      `Ресурси порту: ${buildPortGtsSummaryHtml(portName)}<tr><td>${summaryRow.port_name}`,
       `<div class="mb-3"><strong>Оброблено суден:</strong> <span class="badge bg-primary fs-6">${fmtNum(summaryRow.vesselsCount, 0)}</span></div>
       <div class="mb-3"><div class="small fw-bold text-muted mb-1">Номенклатура вантажів (${summaryRow.cargosList.length}):</div>${renderChips(summaryRow.cargosList, "bg-light text-dark border")}</div>
       <div class="mb-3"><div class="small fw-bold text-muted mb-1">Активні причали (${summaryRow.berthsList.length}):</div>${renderChips(summaryRow.berthsList, "bg-info bg-opacity-10 text-dark border border-info")}</div>
@@ -1550,7 +1571,25 @@
     });
     berths = sortItems(berths, state.berthSort);
     state.filteredBerths = berths;
-
+      if ($("berthTableBody")) {
+      $("berthTableBody").innerHTML = bSlice.length
+        ? bSlice.map((r, idx) => {
+            const gts = matchGtsForBerth(r.port_name, r.berth_name, r.operator_name);
+            const gtsCell = gts
+              ? `<span class="badge bg-light text-dark border" title="${escapeHtml(gts.structure_name)}">${escapeHtml(gts.gts_code)}</span>` +
+                `<div class="small text-muted">${gts.length_m ? `${fmtNum(gts.length_m, 0)} м` : "—"} · ${gts.depth_m ? `${fmtNum(gts.depth_m, 1)} м` : "—"}</div>`
+              : `<span class="text-muted small">—</span>`;
+            return `<tr class="clickable-row" data-berth-idx="${idx}">
+              <td>${escapeHtml(r.period)}</td><td>${escapeHtml(r.port_name)}</td>
+              <td class="fw-semibold">${escapeHtml(r.berth_name || "—")}</td>
+              <td>${gtsCell}</td>
+              <td>${escapeHtml(r.operator_name || "—")}</td>
+              <td>${escapeHtml(r.cargo_name || "—")}</td><td class="text-end tabular-nums">${fmtNum(r.volume)}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="7" class="empty-cell">Немає даних Форми 13 за обраними фільтрами.</td></tr>`;
+      $("berthTableBody").querySelectorAll("tr[data-berth-idx]").forEach((tr) => tr.addEventListener("click", () => openBerthDetailModal(bSlice[Number(tr.getAttribute("data-berth-idx"))])));
+    }
     const vol = berths.reduce((s, r) => s + (Number(r.volume) || 0), 0);
     const activeBerths = new Set(berths.map((r) => `${r.port_name}|${r.berth_name}`)).size;
     setText("berthKpiCalls", fmtNum(calls.length, 0));
@@ -2597,6 +2636,89 @@
     wireImport();
   }
 
+  function extractBerthTokens(str) {
+    const s = String(str || "").toLowerCase().replace(/№/g, " ").replace(/\s+/g, " ").trim();
+    const tokens = new Set();
+    // Діапазони "3-4", "44-45", "13, 14, 15, 16", "14/15", "2н-3н"
+    const rangeRe = /(\d+)\s*[-–/]\s*(\d+)/g;
+    let m;
+    while ((m = rangeRe.exec(s)) !== null) {
+      const a = Number(m[1]), b = Number(m[2]);
+      if (b >= a && b - a <= 6) {
+        for (let x = a; x <= b; x++) tokens.add(String(x));
+      } else {
+        tokens.add(m[1]); tokens.add(m[2]);
+      }
+    }
+    const singleRe = /(\d+[а-яіїєґa-z]?)/g;
+    while ((m = singleRe.exec(s)) !== null) tokens.add(m[1]);
+    return Array.from(tokens);
+  }
+
+  function matchGtsForBerth(portName, berthName, operatorName = "") {
+    const list = (state.data?.gtsStructures || []).filter((g) => g.port_name === portName && g.status !== "excluded");
+    if (!list.length || !berthName) return null;
+    const targetTokens = extractBerthTokens(berthName);
+    if (!targetTokens.length) return null;
+
+    const opLow = String(operatorName || "").toLowerCase();
+    const berthLow = String(berthName || "").toLowerCase();
+    let best = null, bestScore = 0;
+
+    for (const g of list) {
+      const gNameLow = String(g.structure_name || "").toLowerCase();
+      if (!/причал|пірс|набережн/.test(gNameLow)) continue;
+      if (/бункербаз|сміттє|портофлот|затон|робочих/.test(gNameLow) && !berthLow.includes("портофлот")) continue;
+
+      const gTokens = extractBerthTokens(gNameLow);
+      const hits = targetTokens.filter((t) => gTokens.includes(t));
+      if (!hits.length) continue;
+
+      let score = hits.length * 10;
+      if (g.status === "active") score += 5;
+      if (gTokens.length === targetTokens.length && hits.length === targetTokens.length) score += 8; // точний збіг
+      const gOpLow = `${g.operator_info || ""} ${g.owner_info || ""}`.toLowerCase();
+
+      // Пріоритет за оператором
+      if (opLow) {
+        if ((/рибний/.test(opLow) && /рибний/.test(gOpLow)) ||
+            (/ізт|іллічівськ.*зернов/.test(opLow) && /ізт|іллічівський зерновий/.test(gOpLow)) ||
+            (/тіс/.test(opLow) && /тіс/.test(gOpLow)) ||
+            (/боріваж/.test(opLow) && /боріваж/.test(gOpLow)) ||
+            (/карго/.test(opLow) && /карго/.test(gOpLow)) ||
+            (/рисоіл/.test(opLow) && /рисоіл/.test(gOpLow)) ||
+            (/сінтез/.test(opLow) && /сінтез/.test(gOpLow)) ||
+            (/холодильник/.test(opLow) && /холодильник/.test(gOpLow)) ||
+            (/євровнєшторг/.test(opLow) && /євровнєшторг/.test(gOpLow)) ||
+            (/ісрз/.test(opLow) && /ісрз/.test(gOpLow)) ||
+            (/дунайсудносервіс/.test(opLow) && /дунайсудносервіс/.test(gOpLow))) {
+          score += 25;
+        } else if (/адміністрація морських портів|ампу/.test(gOpLow) && !/рибний|ізт|ісрз/.test(gOpLow)) {
+          score += 3;
+        }
+      } else if (/адміністрація морських портів|ампу/.test(gOpLow)) {
+        score += 3;
+      }
+
+      if (score > bestScore) { bestScore = score; best = g; }
+    }
+    return best;
+  }
+
+  function buildPortGtsSummaryHtml(portName) {
+    const all = (state.data?.gtsStructures || []).filter((g) => g.port_name === portName && g.status === "active");
+    if (!all.length) return "";
+    const cargoBerths = all.filter((g) => g.structure_type === "Вантажний причал");
+    const totalLen = cargoBerths.reduce((s, g) => s + (Number(g.length_m) || 0), 0);
+    const maxDepth = cargoBerths.reduce((m, g) => Math.max(m, Number(g.depth_m) || 0), 0);
+    return `<div class="p-2 rounded border bg-light mb-3 small">
+      <strong>Паспорт причального фронту (Реєстр ГТС):</strong>
+      діючих споруд — <b>${all.length}</b> (у т.ч. вантажних причалів — <b>${cargoBerths.length}</b>),
+      сумарна довжина вантажного фронту — <b>${fmtNum(totalLen, 1)} м</b>,
+      макс. паспортна глибина — <b>${maxDepth > 0 ? `${fmtNum(maxDepth, 2)} м` : "—"}</b>.
+    </div>`;
+  }
+  
   function init() {
     $$(".page").forEach((p) => { if (!p.classList.contains("active")) p.style.display = "none"; });
     wireEvents();
