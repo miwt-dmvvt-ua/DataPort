@@ -1,9 +1,11 @@
-/* DataPort — Full Supabase Auth + Read/Write client (Форми 12/13, детермінована пагінація, кластери) */
+/* DataPort — Full Supabase Auth + Read/Write client (Форми 12/13, ГТС, детермінована пагінація, кластери) */
 (function () {
   "use strict";
 
   const LOCAL_SESSION_KEY = "dataport_local_user";
   const PAGE = 1000;
+  const DEFAULT_SUPABASE_URL = "https://ogopbpmxpxjzvzktxder.supabase.co";
+  const DEFAULT_SUPABASE_KEY = "sb_publishable_TW3_RvzDwi2GTaTwFNQz9Q_u3wAwLiw";
 
   function inferCluster(portName, dbCluster) {
     const low = String(portName || "").toLowerCase();
@@ -12,12 +14,26 @@
     return dbCluster && dbCluster !== "Інші" ? dbCluster : "Інші";
   }
 
+  function normalizeCargoGroup2(cargoName, dbGroup2) {
+    const low = String(cargoName || "").toLowerCase();
+    if (/зерно/.test(low)) return "Зерно";
+    if (/хлібн/.test(low)) return /всього/.test(low) ? "Хлібні - всього" : "Хлібні (інші)";
+    if (/інші сипуч/.test(low)) return "Інші сипучі";
+    return dbGroup2 || "";
+  }
+
   function getClientConfig() {
     const cfg = window.APP_CONFIG || {};
-    return {
-      url: String(cfg.SUPABASE_URL || "").trim(),
-      anonKey: String(cfg.SUPABASE_ANON_KEY || "").trim()
-    };
+    const url = String(cfg.SUPABASE_URL || cfg.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL || "").trim();
+    const anonKey = String(
+      cfg.SUPABASE_ANON_KEY ||
+      cfg.SUPABASE_PUBLISHABLE_KEY ||
+      cfg.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      cfg.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      DEFAULT_SUPABASE_KEY ||
+      ""
+    ).trim();
+    return { url, anonKey };
   }
 
   function hasValidCredentials() {
@@ -112,7 +128,7 @@
       port_name: r.port_name || "",
       direction: r.direction || "",
       group_level_1: r.group_level_1 || "",
-      group_level_2: r.group_level_2 || "",
+      group_level_2: normalizeCargoGroup2(r.cargo_name, r.group_level_2),
       cargo_name: r.cargo_name || "",
       operator_name: r.operator_name || "",
       ownership_type: r.ownership_type || "",
@@ -137,7 +153,7 @@
         return [];
       });
 
-const [
+    const [
       cargoRaw, ports, operators, vessels, notes,
       corCargo, corVessels, attacks, shipCallsRaw, berthsRaw, gtsRaw
     ] = await Promise.all([
@@ -262,6 +278,7 @@ const [
       attacks: attacksMapped,
       notes: notesMapped,
       operatorsDict,
+      gtsStructures: gtsRaw || [],
       warnings
     };
   }
@@ -490,57 +507,64 @@ const [
     const vessels = corridorsObj?.vessels || [];
     const attacks = corridorsObj?.attacks || [];
 
-    await client.from("fact_corridors_cargo").delete().gte("report_date", "1900-01-01");
-    await client.from("fact_corridors_vessels").delete().gte("report_date", "1900-01-01");
-    await client.from("fact_corridors_attacks").delete().gte("attack_date", "1900-01-01");
+    if (corridorsObj?.hasCargoSheet || cargo.length) {
+      await client.from("fact_corridors_cargo").delete().gte("report_date", "1900-01-01");
+      if (cargo.length) {
+        await chunkedInsert(client, "fact_corridors_cargo", cargo.map((r) => ({
+          report_date: r.report_date, period_str: r.period_str, year: r.year, month: r.month,
+          cluster: r.cluster, port_short: r.port_short, port_name: r.port_name,
+          metric_type: r.metric_type, volume: Number(r.volume) || 0
+        })));
+      }
+    }
 
-    if (cargo.length) {
-      await chunkedInsert(client, "fact_corridors_cargo", cargo.map((r) => ({
-        report_date: r.report_date, period_str: r.period_str, year: r.year, month: r.month,
-        cluster: r.cluster, port_short: r.port_short, port_name: r.port_name,
-        metric_type: r.metric_type, volume: Number(r.volume) || 0
-      })));
+    if (corridorsObj?.hasVesselsSheet || vessels.length) {
+      await client.from("fact_corridors_vessels").delete().gte("report_date", "1900-01-01");
+      if (vessels.length) {
+        await chunkedInsert(client, "fact_corridors_vessels", vessels.map((r) => ({
+          report_date: r.report_date, period_str: r.period_str, year: r.year, month: r.month,
+          cluster: r.cluster, port_short: r.port_short, port_name: r.port_name,
+          vessels_count: Number(r.vessels_count) || 0
+        })));
+      }
     }
-    if (vessels.length) {
-      await chunkedInsert(client, "fact_corridors_vessels", vessels.map((r) => ({
-        report_date: r.report_date, period_str: r.period_str, year: r.year, month: r.month,
-        cluster: r.cluster, port_short: r.port_short, port_name: r.port_name,
-        vessels_count: Number(r.vessels_count) || 0
-      })));
-    }
-    if (attacks.length) {
-      const rows = attacks.map((a) => ({
-        attack_date: a.attack_date || a.event_date || a.report_date,
-        period_str: a.period_str || null,
-        objects_damaged: a.objects_damaged ?? a.objects_total ?? null,
-        vessels_damaged: a.vessels_damaged ?? a.vessels_total ?? null,
-        casualties: a.casualties ?? a.casualties_total ?? null,
-        delta_objects: a.delta_objects ?? a.objects_delta ?? null,
-        delta_vessels: a.delta_vessels ?? a.vessels_delta ?? null,
-        delta_casualties: a.delta_casualties ?? a.casualties_delta ?? null
-      }));
-      for (let i = 0; i < rows.length; i += 200) {
-        const { error } = await client.from("fact_corridors_attacks").upsert(rows.slice(i, i + 200), { onConflict: "attack_date" });
-        if (error) throw error;
+
+    if (corridorsObj?.hasAttacksSheet || attacks.length) {
+      if (attacks.length) {
+        await client.from("fact_corridors_attacks").delete().gte("attack_date", "1900-01-01");
+        const rows = attacks.map((a) => ({
+          attack_date: a.attack_date || a.event_date || a.report_date,
+          period_str: a.period_str || null,
+          objects_damaged: a.objects_damaged ?? a.objects_total ?? null,
+          vessels_damaged: a.vessels_damaged ?? a.vessels_total ?? null,
+          casualties: a.casualties ?? a.casualties_total ?? null,
+          delta_objects: a.delta_objects ?? a.objects_delta ?? null,
+          delta_vessels: a.delta_vessels ?? a.vessels_delta ?? null,
+          delta_casualties: a.delta_casualties ?? a.casualties_delta ?? null
+        }));
+        for (let i = 0; i < rows.length; i += 200) {
+          const { error } = await client.from("fact_corridors_attacks").upsert(rows.slice(i, i + 200), { onConflict: "attack_date" });
+          if (error) throw error;
+        }
       }
     }
     return { cargo: cargo.length, vessels: vessels.length, attacks: attacks.length };
   }
 
   async function saveGtsRegistry(client, records) {
-      if (!records || !records.length) return 0;
-      const dedup = new Map();
-      records.forEach((r) => {
-        if (r.gts_code) dedup.set(r.gts_code, r);
-      });
-      const rows = Array.from(dedup.values());
-      for (let i = 0; i < rows.length; i += 200) {
-        const { error } = await client.from("dim_gts_structures").upsert(rows.slice(i, i + 200), { onConflict: "gts_code" });
-        if (error) throw error;
-      }
-      return rows.length;
+    if (!records || !records.length) return 0;
+    const dedup = new Map();
+    records.forEach((r) => {
+      if (r.gts_code) dedup.set(r.gts_code, r);
+    });
+    const rows = Array.from(dedup.values());
+    for (let i = 0; i < rows.length; i += 200) {
+      const { error } = await client.from("dim_gts_structures").upsert(rows.slice(i, i + 200), { onConflict: "gts_code" });
+      if (error) throw error;
     }
-  
+    return rows.length;
+  }
+
   async function saveParsedBatch(parsedItems, onProgress) {
     const client = ensureSdk();
     if (!client) throw new Error("Supabase не налаштовано");
