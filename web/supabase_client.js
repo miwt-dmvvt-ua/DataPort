@@ -137,9 +137,9 @@
         return [];
       });
 
-    const [
+const [
       cargoRaw, ports, operators, vessels, notes,
-      corCargo, corVessels, attacks, shipCallsRaw, berthsRaw
+      corCargo, corVessels, attacks, shipCallsRaw, berthsRaw, gtsRaw
     ] = await Promise.all([
       safeFetch("v_cargo_analytics", "*", "fact_id"),
       safeFetch("dim_ports", "*", "port_id"),
@@ -150,7 +150,8 @@
       safeFetch("fact_corridors_vessels", "*", "report_date"),
       safeFetch("fact_corridors_attacks", "*", "attack_date"),
       safeFetch("fact_ship_calls", "*", "call_id"),
-      safeFetch("fact_berth_cargo", "*", "berth_id")
+      safeFetch("fact_berth_cargo", "*", "berth_id"),
+      safeFetch("dim_gts_structures", "*", "gts_id")
     ]);
 
     const portById = Object.fromEntries((ports || []).map((p) => [p.port_id, p]));
@@ -526,6 +527,20 @@
     return { cargo: cargo.length, vessels: vessels.length, attacks: attacks.length };
   }
 
+  async function saveGtsRegistry(client, records) {
+      if (!records || !records.length) return 0;
+      const dedup = new Map();
+      records.forEach((r) => {
+        if (r.gts_code) dedup.set(r.gts_code, r);
+      });
+      const rows = Array.from(dedup.values());
+      for (let i = 0; i < rows.length; i += 200) {
+        const { error } = await client.from("dim_gts_structures").upsert(rows.slice(i, i + 200), { onConflict: "gts_code" });
+        if (error) throw error;
+      }
+      return rows.length;
+    }
+  
   async function saveParsedBatch(parsedItems, onProgress) {
     const client = ensureSdk();
     if (!client) throw new Error("Supabase не налаштовано");
@@ -571,6 +586,10 @@
           const berthCnt = await saveForm13(client, res.form13Records || [], item.fileName);
           summary.push({ file: item.fileName, type: ft, shipCalls: shipCnt, berths: berthCnt });
           if (typeof onProgress === "function") onProgress(`  ✓ ${item.fileName}: суднозаходів=${shipCnt}, причалів=${berthCnt}`, "ok", idx + 1, activeItems.length);
+        } else if (ft === "гтс" && res.records?.length) {
+          const cnt = await saveGtsRegistry(client, res.records);
+          summary.push({ file: item.fileName, type: ft, gts: cnt });
+          if (typeof onProgress === "function") onProgress(`  ✓ ${item.fileName}: споруд ГТС=${cnt}`, "ok", idx + 1, activeItems.length);
         } else {
           summary.push({ file: item.fileName, type: ft, skipped: true });
         }
